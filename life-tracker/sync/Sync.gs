@@ -42,6 +42,8 @@ function respond_(fn) {
   try {
     out = Object.assign({ ok: true }, fn());
   } catch (err) {
+    // A caught error still shows as Completed under Executions; the log line is what records it there.
+    console.error(err && err.stack ? err.stack : err);
     out = { ok: false, error: String(err.message || err) };
   }
   return ContentService.createTextOutput(JSON.stringify(out)).setMimeType(ContentService.MimeType.JSON);
@@ -69,11 +71,13 @@ function ensureRows_(sh, needed) {
   if (needed > max) sh.insertRowsAfter(max, needed - max);
 }
 
-function lastRow_(sh) {
+// The last row with anything in its first `width` columns. For Games that is A to J, the cells the app and you fill in;
+// K and S onward are formulas the sheet runs down every row, so they never count as a game being there.
+function lastRow_(sh, width = 1) {
   if (sh.getMaxRows() < 2) return 1;
-  const a = sh.getRange(2, 1, sh.getMaxRows() - 1, 1).getValues();
+  const a = sh.getRange(2, 1, sh.getMaxRows() - 1, width).getValues();
   let i = a.length;
-  while (i > 0 && a[i - 1][0] === '') i--;
+  while (i > 0 && a[i - 1].every(v => v === '')) i--;
   return i + 1;
 }
 
@@ -91,7 +95,7 @@ function fitJson_(items, maxLen) {
 
 function lists_(ss) {
   const games = sheet_(ss, 'Games');
-  const last = lastRow_(games);
+  const last = lastRow_(games, 10);
   const rows = last > 1 ? games.getRange(2, 1, last - 1, 4).getValues() : [];
   const order = { Active: 0, Temporary: 1, Retired: 2 };
   const decksSh = sheet_(ss, 'Decks I\'ve Played');
@@ -125,7 +129,7 @@ function saveGame_(ss, g) {
   addDeck_(ss, names(s.deck));
 
   const games = sheet_(ss, 'Games');
-  const row = lastRow_(games) + 1;
+  const row = lastRow_(games, 10) + 1;
   ensureRows_(games, row);
   const n = v => (v === '' || v == null ? '' : Number(v));
   games.getRange(row, 1, 1, 10).setValues([[
@@ -137,6 +141,17 @@ function saveGame_(ss, g) {
     safeCell_(g.victory || ''), n(g.turns), n(g.elim), safeCell_(g.notes || ''), n(g.sol),
     Number(g.sol) > 0 ? safeCell_(g.solWin || '') : '', SOURCE,
   ]]);
+  // The game counts as saved only once the row reads back with it. Until then nothing goes into Tracker Log, so the
+  // app keeps the game and sends it again, and a row that came out blank is never taken by the next game.
+  SpreadsheetApp.flush();
+  const missing = missingFromRow_(games, row, ss.getSpreadsheetTimeZone(),
+    { date: String(s.date), deck: names(s.deck), winner: g.winner });
+  if (missing.length) {
+    games.getRange(row, 1, 1, 10).clearContent();
+    games.getRange(row, 12, 1, 7).clearContent();
+    throw new Error(`Games row ${row} came out without its ${missing.join(', ')}.${filterNote_(games)} `
+      + 'The game is still on your phone and will be sent again.');
+  }
 
   const minutes = g.started && g.ended ? Math.round((g.ended - g.started) / 60000) : '';
   const elims = (g.eliminations || []).map(x => `${x.name}: turn ${x.turn} (${x.cause})`).join('; ');
@@ -146,7 +161,33 @@ function saveGame_(ss, g) {
     safeCell_(elims),
     safeCell_(fitJson_(g.events || [], 49000)),
   ]);
+  console.log(`Saved game ${g.id} (${names(s.deck)}, ${s.date}) to Games row ${row}.`);
   return { row };
+}
+
+// Which of the cells that make a row a game did not come back as written: the date, my deck, the winner and the source.
+// Text that safeCell_ prefixed with ' reads back without it, so it compares against the unprefixed value.
+function missingFromRow_(games, row, tz, want) {
+  const a = games.getRange(row, 1, 1, 18).getValues()[0];
+  const missing = [];
+  if (!(a[0] instanceof Date) || Utilities.formatDate(a[0], tz, 'yyyy-MM-dd') !== want.date) missing.push('date');
+  if (a[4] !== want.deck) missing.push('deck');
+  if (a[8] !== want.winner) missing.push('winner');
+  if (a[17] !== SOURCE) missing.push('source');
+  return missing;
+}
+
+// A filter left on in Games has gone with rows coming out blank, so the error names it when there is one.
+function filterNote_(games) {
+  try {
+    const f = games.getFilter();
+    if (!f) return '';
+    const r = f.getRange();
+    for (let c = r.getColumn(); c <= r.getLastColumn(); c++) {
+      if (f.getColumnFilterCriteria(c)) return ' The Games tab has a filter on: turn it off, then tap Sync now.';
+    }
+  } catch (e) { /* the note is a hint only */ }
+  return '';
 }
 
 function trackerLog_(ss) {

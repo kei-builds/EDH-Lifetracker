@@ -25,6 +25,8 @@ The sync endpoint is its own Apps Script project, separate from the game form, s
 
 "Anyone" means anyone who has the URL can reach the endpoint, but without the key every request gets "Wrong sync key." To change the key, run `setupKey` again and update it in the app.
 
+To update the script after `sync/Sync.gs` changes: paste the new code over the old, put your `SHEET_ID` back in, and save. Then **Deploy → Manage deployments**, click the pencil on the existing deployment, pick **New version** under Version, and click **Deploy**. Editing the existing deployment keeps the URL the app already has; **New deployment** would make a new URL. Each request the app makes shows under **Executions**, and a save that failed has its error in that run's log.
+
 ## 2. Host the app (GitHub Pages, free)
 
 1. On github.com, create a new **public** repository (Pages on a free account needs public).
@@ -68,7 +70,7 @@ The sync endpoint is its own Apps Script project, separate from the game form, s
   - **Undo** returns the whole game to how it was before the last step. Taps on the same control within a second and a half of each other count as one step, the same run the floating +3 shows, so seven quick taps come back with one Undo. A pause starts a new step. Storm, mana, tax, Partner, Move my seat and going in or out of commander damage add no step of their own, so Undo takes them back along with the step before them. **Options** opens the menu: finish early, restart with the same players, move your seat one cell clockwise, switch the look, open Scryfall or the comprehensive rules in the browser, go home and keep the game, or abandon it.
 - **After the game:** winner, how it ended, turns and first elimination are pre-filled from the game. Pick how many turn 1 Sol Rings there were, and whether one of those players won, since the table doesn't track that. Commander damage, poison and concessions set the victory type; damage from life loss you pick yourself. Add notes. Pod, power and bracket are under Game details: the pod from setup, the rest from your last game. Save, and it syncs.
 
-A sync that gets no answer in 30 seconds is given up and tried again on the next open, when the phone comes back online, or when you tap **Sync now**; the sheet ignores a game it already has, so a retry never doubles one. On the sheet, synced games show Source = "Life Tracker". A **Tracker Log** tab, created on the first sync, stores each game's start and end time, length in minutes, the eliminations, and the full event history.
+A sync that gets no answer in 30 seconds is given up and tried again on the next open, when the phone comes back online, or when you tap **Sync now**; the sheet ignores a game it already has, so a retry never doubles one. A game counts as saved only once its row in Games reads back with its date, deck, winner and source; if it doesn't, the row is cleared, the game stays on the phone, and the home screen says why, naming a filter left on in Games when there is one. On the sheet, synced games show Source = "Life Tracker". A **Tracker Log** tab, created on the first sync, stores each game's start and end time, length in minutes, the eliminations, and the full event history.
 
 ## Updating the app
 
