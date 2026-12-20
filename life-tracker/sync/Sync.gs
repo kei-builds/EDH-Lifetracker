@@ -129,6 +129,7 @@ function saveGame_(ss, g) {
   addDeck_(ss, names(s.deck));
 
   const games = sheet_(ss, 'Games');
+  removeFilter_(games);
   const row = lastRow_(games, 10) + 1;
   ensureRows_(games, row);
   const n = v => (v === '' || v == null ? '' : Number(v));
@@ -149,7 +150,7 @@ function saveGame_(ss, g) {
   if (missing.length) {
     games.getRange(row, 1, 1, 10).clearContent();
     games.getRange(row, 12, 1, 7).clearContent();
-    throw new Error(`Games row ${row} came out without its ${missing.join(', ')}.${filterNote_(games)} `
+    throw new Error(`Games row ${row} came out without its ${missing.join(', ')}. `
       + 'The game is still on your phone and will be sent again.');
   }
 
@@ -177,17 +178,14 @@ function missingFromRow_(games, row, tz, want) {
   return missing;
 }
 
-// A filter left on in Games has gone with rows coming out blank, so the error names it when there is one.
-function filterNote_(games) {
-  try {
-    const f = games.getFilter();
-    if (!f) return '';
-    const r = f.getRange();
-    for (let c = r.getColumn(); c <= r.getLastColumn(); c++) {
-      if (f.getColumnFilterCriteria(c)) return ' The Games tab has a filter on: turn it off, then tap Sync now.';
-    }
-  } catch (e) { /* the note is a hint only */ }
-  return '';
+// A filter left on in Games makes new rows come out blank, so it comes off before the write. It is not put back.
+// Filter views are separate from this filter and are left alone.
+function removeFilter_(games) {
+  const filter = games.getFilter();
+  if (!filter) return;
+  filter.remove();
+  SpreadsheetApp.flush();
+  console.log('Turned off the filter on Games before saving.');
 }
 
 function trackerLog_(ss) {
