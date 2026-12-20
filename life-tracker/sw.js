@@ -1,5 +1,5 @@
 // Caches the app so it opens without a connection. Bump VERSION when the files change.
-const VERSION = 'edh-life-25';
+const VERSION = 'edh-life-26';
 const ART = 'edh-life-art';  // commander art and the Radiation token, kept across versions
 const ART_MAX = 180;
 const FILES = ['./', 'index.html', 'style.css', 'app.js', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png'];

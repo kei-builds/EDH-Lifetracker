@@ -78,6 +78,8 @@ Exit code 1 if any journey failed. The journeys are the recipes in `features/`, 
 | `tool-sheets` | `features/tool-sheets.md` | Tax, mana and storm, counters, the rad reminder, poison knockout, Concede, Out by hand |
 | `turns-and-finish` | `features/turns-and-finish.md` | Turn passing and rounds, the options menu, leave and resume, restart, abandon, ending a game |
 | `save-game` | `features/save-game.md` | The pod in setup, a fully named 4-player game through Finish game to one entry in the sync queue, the pod offered back |
+| `sol-ring` | `features/sol-ring.md` | Tagging turn 1 Sol Rings from the options menu, and the finish screen and queue entry filled in from the tags |
+| `history` | `features/history.md` | The last 5 saved games on the History page, each waiting, failed, discarded or in the sheet |
 
 A journey is a file in `harness/journeys/<name>.mjs` exporting one async function. Copy an existing one. It receives:
 

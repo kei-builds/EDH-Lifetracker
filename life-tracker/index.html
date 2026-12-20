@@ -27,7 +27,14 @@
       <button class="secondary small danger" id="discardQueued" type="button">Discard failed</button>
     </div>
   </div>
+  <button class="link" id="openHistory">History</button>
   <button class="link" id="openSettings">Settings</button>
+</section>
+
+<section id="history" class="screen page hidden">
+  <h2>Last 5 games</h2>
+  <div id="historyList"></div>
+  <button class="link" id="closeHistory">Back</button>
 </section>
 
 <section id="settings" class="screen page hidden">
@@ -81,6 +88,7 @@
   </div>
   <div class="menu hidden" id="menu">
     <button id="finishNow">Finish game</button>
+    <button id="solRing">Turn 1 Sol Ring</button>
     <button id="resetLife">Restart with same players</button>
     <button id="moveSeat">Move my seat</button>
     <button id="switchLook">Switch look</button>

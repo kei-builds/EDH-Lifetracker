@@ -58,7 +58,7 @@ const THEMES = {
 
 function defaults() {
   return { settings: { url: '', key: '' }, lists: { decks: [], commanders: [], pods: [], last: {} },
-    listsAt: 0, prefs: { life: '40', players: '4', layout: 'ends', theme: 'companion' }, game: null, undo: [], queue: [], radArt: '' };
+    listsAt: 0, prefs: { life: '40', players: '4', layout: 'ends', theme: 'companion' }, game: null, undo: [], queue: [], recent: [], radArt: '' };
 }
 const store = (() => {
   const base = defaults();
@@ -70,6 +70,7 @@ const store = (() => {
       prefs: Object.assign(base.prefs, raw.prefs || {}),
       undo: Array.isArray(raw.undo) ? raw.undo : [],
       queue: Array.isArray(raw.queue) ? raw.queue : [],
+      recent: Array.isArray(raw.recent) ? raw.recent : [],
     });
   } catch (e) { return base; }
 })();
@@ -240,7 +241,8 @@ async function syncQueue() {
   try {
     while (store.queue.length) {
       await api(store.queue[0]);
-      store.queue.shift();
+      const sent = store.queue.shift();
+      store.recent.forEach(r => { if (r.id === sent.id) r.synced = true; });
       syncedAny = true;
       persist();
     }
@@ -261,6 +263,7 @@ window.addEventListener('online', syncQueue);
 // ---------- home & settings ----------
 
 function renderHome() {
+  renderHistory();
   $('resumeGame').classList.toggle('hidden', !store.game);
   $('newGame').textContent = store.game ? 'New game (discards current)' : 'New game';
   const q = store.queue.length;
@@ -275,6 +278,38 @@ function renderHome() {
   $('syncNow').classList.toggle('hidden', !q || syncing || !hasSync());
   $('queueHelp').classList.toggle('hidden', !q || syncing || !syncError);
 }
+
+// The last few games saved for the sheet, kept on the phone only so you can see that each one got there. A game still
+// waiting is never dropped from the list, however old.
+const RECENT_MAX = 5;
+function remember(game) {
+  const { setup, winner } = game;
+  const seat = winner.match(/^Opponent (\d)$/);
+  store.recent.unshift({ id: game.id, date: setup.date, pod: setup.pod, deck: setup.deck, opps: setup.opps, turns: game.turns,
+    won: winner === 'Me', beatBy: seat ? setup.opps[seat[1] - 1] : '', synced: false });
+  store.recent = store.recent.filter((r, i) => i < RECENT_MAX || store.queue.some(q => q.id === r.id));
+}
+function renderHistory() {
+  const list = $('historyList');
+  list.replaceChildren(...store.recent.map(r => {
+    const at = store.queue.findIndex(q => q.id === r.id);
+    const [state, label] = r.synced ? ['ok', 'In sheet'] : at < 0 ? ['', 'Discarded']
+      : at === 0 && syncError && !syncing ? ['bad', 'Failed'] : ['wait', 'Waiting'];
+    const row = el('div', 'game');
+    const top = el('div', 'top');
+    top.append(el('b', null, halves(r.deck).join(' & ')), el('span', `state ${state}`, label));
+    const [y, m, d] = r.date.split('-').map(Number);
+    const when = new Date(y, m - 1, d).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+    row.append(top,
+      el('div', r.won ? 'won' : null, r.won ? 'Won' : r.beatBy ? `Lost to ${shortName(r.beatBy)}` : 'Lost'),
+      el('div', 'muted', `vs ${r.opps.map(shortName).join(', ')}`),
+      el('div', 'muted', [when, r.pod, r.turns && `${r.turns} turn${r.turns === '1' ? '' : 's'}`].filter(Boolean).join(' · ')));
+    return row;
+  }));
+  if (!store.recent.length) list.append(el('p', 'muted note', 'The next games you save for your sheet will show here.'));
+}
+$('openHistory').onclick = () => { renderHistory(); show('history'); };
+$('closeHistory').onclick = () => { renderHome(); show('home'); };
 
 // The Look row, in Settings and in setup. Both set the one pref, so the next table drawn follows whichever was picked last.
 function lookRow(id) {
@@ -737,7 +772,7 @@ $('randomFirst').onclick = () => {
 function newPlayer(name, letters, life, n) {
   return { name, letters: letters || '', partner: name.includes(' // '), life,
     cmd: Array.from({ length: n }, () => [0, 0]), tax: [0, 0],
-    mana: { W: 0, U: 0, B: 0, R: 0, G: 0, C: 0 }, counters: { poison: 0, energy: 0, experience: 0, rad: 0 }, out: null };
+    mana: { W: 0, U: 0, B: 0, R: 0, G: 0, C: 0 }, counters: { poison: 0, energy: 0, experience: 0, rad: 0 }, out: null, sol: false };
 }
 
 $('startGame').onclick = async () => {
@@ -821,7 +856,8 @@ const UNDO_MAX = 80;
 // Taps on the same control within the delta float's window are one undo step, so Undo takes back what the float
 // showed. A held button's repeats share its key and arrive 110 ms apart, so a hold is one step too, and so is a tap
 // right after it. Anything without a key is always its own step. A change made with no snapshot at all (storm, mana,
-// the seat) is no step of its own: undo restores the whole game, so the next Undo takes it back too.
+// the seat) is no step of its own: undo restores the whole game, so the next Undo takes it back too. Turn 1 Sol Ring
+// tags are the exception: undo leaves them alone, or taking back a life tap would quietly drop one from the record.
 const BURST = 1500;
 let lastSnap = { key: null, at: 0 };
 function snapshot(key) {
@@ -842,7 +878,7 @@ function undo() {
   lastSnap = { key: null, at: 0 };
   clearDeltas();
   prev.events = g.events.slice(0, prev.events);
-  prev.players.forEach((pl, i) => { pl.art = g.players[i] && g.players[i].art; pl.anchor = g.players[i] && g.players[i].anchor; });
+  prev.players.forEach((pl, i) => { pl.art = g.players[i] && g.players[i].art; pl.anchor = g.players[i] && g.players[i].anchor; pl.sol = !!(g.players[i] && g.players[i].sol); });
   store.game = prev;
   return true;
 }
@@ -1044,7 +1080,7 @@ let swipedAt = 0;
     swipedAt = Date.now();
     const g = G();
     const p = start.p;
-    if (!g || SHEETS.includes(view[p])) return;
+    if (!g || solPick || SHEETS.includes(view[p])) return;
     if (g.dmgTarget != null) { if (g.dmgTarget === p) { g.dmgTarget = null; commit(); } return; }
     if (g.players[p].out) return;
     if (view[p] === 'info') { setView(p, 'face'); renderTable(); return; }
@@ -1140,7 +1176,9 @@ function setView(p, v) {
   view[p] = v;
   viewTimers[p] = v === 'tools' ? setTimeout(() => { setView(p, 'face'); renderTable(); }, 4000) : null;
 }
-function resetViews() { view.forEach((v, p) => setView(p, 'face')); }
+// Whether the board is asking who had a turn 1 Sol Ring. Like the views it is never saved.
+let solPick = false;
+function resetViews() { view.forEach((v, p) => setView(p, 'face')); solPick = false; }
 
 // Lucide icons (ISC license), inlined so they work offline and take the text color. Lucide has no experience symbol,
 // so experience is drawn here in the same stroke style: a pair of upswept wings.
@@ -1154,6 +1192,7 @@ const ICONS = {
   heart: '<path d="M2 9.5a5.5 5.5 0 0 1 9.591-3.676.56.56 0 0 0 .818 0A5.49 5.49 0 0 1 22 9.5c0 2.29-1.5 4-3 5.5l-5.492 5.313a2 2 0 0 1-3 .019L5 15c-1.5-1.5-3-3.2-3-5.5"/>',
   'undo-2': '<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11"/>',
   menu: '<path d="M4 5h16"/><path d="M4 12h16"/><path d="M4 19h16"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>',
   ellipsis: '<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>',
   x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
   'cloud-lightning': '<path d="M6 16.326A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 .5 8.973"/><path d="m13 12-3 5h4l-3 5"/>',
@@ -1191,10 +1230,15 @@ function renderTable() {
     face.appendChild(backdrop(pl));
     if (g.dmgTarget != null) face.appendChild(damageView(p));
     else buildFace(face, p);
+    if (solPick) {
+      [...face.children].forEach(c => { c.inert = true; });
+      face.appendChild(solView(p));
+    }
     panel.appendChild(face);
     board.appendChild(panel);
   });
   $('table').classList.toggle('dmgMode', g.dmgTarget != null);
+  $('table').classList.toggle('solMode', solPick);
   const hub = $('hub');
   hub.classList.toggle('edge', g.n === 1);
   // The hub lines up along the seam through the middle of the board: top to bottom between two columns, except in
@@ -1211,8 +1255,12 @@ function renderTable() {
     hub.style.setProperty('--dmg-rot', `${rot}deg`);
   }
   $('moveSeat').classList.toggle('hidden', g.n < 2);
+  // Only games that go to the sheet have anywhere to record Sol Rings.
+  const sols = g.players.filter(pl => pl.sol).length;
+  $('solRing').classList.toggle('hidden', !logsToSheet(g));
+  $('solRing').textContent = 'Turn 1 Sol Ring' + (sols ? ` (${sols})` : '');
   // A look whose hub sits among the players turns its buttons toward whoever's turn it is.
-  hub.style.setProperty('--hub-rot', `${cellOf(g, g.active)[1]}deg`);
+  hub.style.setProperty('--hub-rot', `${cellOf(g, solPick ? 0 : g.active)[1]}deg`);
   const over = alive().length <= 1 && g.n > 1;
   $('pass').classList.toggle('over', over);
   $('turnLabel').replaceChildren(...(over ? ['Finish'] : [el('span', 'l', 'Turn '), String(g.round)]));
@@ -1443,6 +1491,18 @@ function damageView(p) {
   return v;
 }
 
+// Who had a turn 1 Sol Ring: a see-through button over each panel, the table still showing beneath it, that tags or
+// untags its player. Done goes back to the game.
+function solView(p) {
+  const pl = G().players[p];
+  const b = el('button', 'solPick' + (pl.sol ? ' on' : ''));
+  b.setAttribute('aria-label', `${shortName(pl.name)}, turn 1 Sol Ring`);
+  b.setAttribute('aria-pressed', String(!!pl.sol));
+  if (pl.sol) b.appendChild(withIcon('span', 'solTag', 'sun', 'Sol Ring'));
+  b.onclick = () => { pl.sol = !pl.sol; commit(); };
+  return b;
+}
+
 $('pass').onclick = () => {
   if (alive().length <= 1 && G().n > 1) { openFinish(); return; }
   snapshot();
@@ -1456,9 +1516,16 @@ $('undo').onclick = () => {
 $('undo').insertAdjacentHTML('afterbegin', iconSvg('undo-2'));
 $('menuBtn').onclick = () => $('menu').classList.remove('hidden');
 $('menuBtn').insertAdjacentHTML('beforeend', iconSvg('menu'));
-$('dmgDone').onclick = () => { G().dmgTarget = null; commit(); };
+$('dmgDone').onclick = () => { G().dmgTarget = null; solPick = false; commit(); };
 $('closeMenu').onclick = () => $('menu').classList.add('hidden');
 document.querySelectorAll('#menu a').forEach(a => { a.onclick = () => $('menu').classList.add('hidden'); });
+$('solRing').onclick = () => {
+  $('menu').classList.add('hidden');
+  resetViews();
+  solPick = true;
+  renderTable();
+  toast('Tap who had a turn 1 Sol Ring');
+};
 $('finishNow').onclick = () => { $('menu').classList.add('hidden'); openFinish(); };
 $('toHome').onclick = () => { $('menu').classList.add('hidden'); renderHome(); show('home'); };
 $('resetLife').onclick = async () => {
@@ -1504,12 +1571,12 @@ function openFinish() {
   const lastOut = g.events.filter(e => e.out && g.players[e.p] && g.players[e.p].out).pop();
   const opts = g.players.map((pl, p) => ({ value: String(p), label: (p === 0 ? 'You · ' : '') + pl.name }));
   if (g.n > 1) opts.push({ value: 'unknown', label: 'Not sure which opponent' });
-  seg('winner', opts, left.length === 1 ? String(left[0]) : '');
+  seg('winner', opts, left.length === 1 ? String(left[0]) : '', fillSolWin);
   seg('victory', VICTORIES, lastOut && left.length === 1 ? (CAUSE_VICTORY[lastOut.out] || '') : '');
-  // Turn 1 Sol Rings are not tracked at the table, so they are asked here; the win question only matters once there was one.
-  seg('sol', ['0', '1', '2', '3', '4'], '0', v => $('solWinWrap').classList.toggle('hidden', v === '0'));
+  // Turn 1 Sol Rings come from the tags made at the table, and can be set by hand here when nobody tagged them.
+  seg('sol', ['0', '1', '2', '3', '4'], String(g.players.filter(pl => pl.sol).length), fillSolWin);
   seg('solWin', ['Yes', 'No'], '');
-  $('solWinWrap').classList.add('hidden');
+  fillSolWin();
   $('turns').value = g.round;
   $('elim').value = outs.length ? Math.min(...outs.map(pl => pl.out.turn)) : '';
   $('notes').value = '';
@@ -1528,6 +1595,19 @@ function openFinish() {
   $('saveGame').textContent = logs ? 'Save game' : 'End game';
   msg('finishMsg', '');
   show('finish');
+}
+// The win question only matters once there was a turn 1 Sol Ring. The tags answer it when they can: not when the winner
+// isn't known well enough, or when a count set by hand says there was a Sol Ring nobody tagged. With no tags it is left
+// as you picked it.
+function fillSolWin() {
+  const { players } = G();
+  $('solWinWrap').classList.toggle('hidden', picked.sol === '0');
+  const tagged = players.filter(pl => pl.sol).length;
+  if (!tagged) return;
+  const could = !picked.winner ? [] : picked.winner === 'unknown' ? players.slice(1) : [players[picked.winner]];
+  const answer = !could.length ? '' : could.every(pl => pl.sol) ? 'Yes'
+    : could.every(pl => !pl.sol) && Number(picked.sol) === tagged ? 'No' : '';
+  seg('solWin', ['Yes', 'No'], answer);
 }
 function summarizeDetails() {
   const parts = [$('pod').value, (picked.power || '').replace(' Power', ''), picked.bracket && `B${picked.bracket}`].filter(Boolean);
@@ -1579,8 +1659,10 @@ $('saveGame').onclick = () => {
       sol: picked.sol, solWin: picked.sol !== '0' ? picked.solWin : '',
       notes: $('notes').value.trim(), started: g.started, ended: Date.now(),
       eliminations: g.players.filter(pl => pl.out).map(pl => ({ name: pl.name, turn: pl.out.turn, cause: CAUSE_LABEL[pl.out.cause] })),
-      events: g.events,
+      // Which players had the turn 1 Sol Rings goes ahead of the events, so the Tracker Log keeps who as well as how many.
+      events: g.players.flatMap((pl, p) => (pl.sol ? [{ t: 0, r: 1, p, sol: true }] : [])).concat(g.events),
     });
+    remember(store.queue[store.queue.length - 1]);
     toast('Game saved');
   } else {
     toast('Game ended');

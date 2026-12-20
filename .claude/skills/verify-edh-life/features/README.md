@@ -56,6 +56,8 @@ observable proof.
 - [Tool sheets](./tool-sheets.md) covers Tax, Mana with storm, Counters with the rad reminder, the poison knockout, Concede and Out by hand. Journey `tool-sheets`.
 - [Turns and finish](./turns-and-finish.md) covers passing the turn, rounds, undoing a pass, the options menu, Restart with same players, Abandon game, and ending a game that stays on the phone. Journey `turns-and-finish`.
 - [Save game](./save-game.md) covers the pod chosen in setup, finishing a fully named 4-player game, the Game details fields, the queue entry, the home screen count and the pod offered back next time. Journey `save-game`.
+- [Turn 1 Sol Ring](./sol-ring.md) covers tagging players from the options menu and the finish screen and queue entry filled in from the tags. Journey `sol-ring`.
+- [History](./history.md) covers the last 5 saved games and whether each reached the sheet. Journey `history`.
 
 ## Not yet mapped
 
